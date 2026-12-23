@@ -25,18 +25,28 @@ def save_figures(path, key, folder, items, vectors):
 def save(chunks, vectors, items, iv, folder):
     C.DATA.mkdir(parents=True, exist_ok=True)
     key = secrets.token_hex(6)
-    with tempfile.TemporaryDirectory(dir=C.DATA) as tmp:
+    publish(C.DATA / key, key, chunks, vectors, items, iv, folder)
+    return key
+
+
+def publish(destination, key, chunks, vectors, items, iv, folder):
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         path = Path(tmp)
         save_figures(path, key, folder, items, iv)
         (path / "chunks.json").write_text(json.dumps(chunks))
         np.save(path / "vectors.npy", vectors)
         (path / "model").write_text("fake" if C.FAKE_MODELS else C.EMBED_MODEL)
-        path.rename(C.DATA / key)
-    return key
+        path.rename(destination)
+
+
+def topic_path(key):
+    path = C.DATA / key
+    upgrade = path / "layout-v2"
+    return upgrade if upgrade.is_dir() else path
 
 
 def load(key):
-    path = C.DATA / key
+    path = topic_path(key)
     if not (path / "model").exists():
         return None
     if (path / "model").read_text() != ("fake" if C.FAKE_MODELS else C.EMBED_MODEL):

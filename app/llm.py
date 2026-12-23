@@ -37,13 +37,29 @@ def embed(texts, query=False):
     return matrix / np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-12)
 
 
-def chat(system, user):
+def technical_model():
+    if C.FAKE_MODELS or not C.MATH_MODEL or C.MATH_MODEL == C.CHAT_MODEL:
+        return C.CHAT_MODEL
+    tags = httpx.get(C.OLLAMA_URL + "/api/tags", timeout=10, trust_env=False)
+    if tags.status_code == 404:
+        return C.CHAT_MODEL
+    tags.raise_for_status()
+    names = {m["name"] for m in tags.json()["models"]}
+    if C.MATH_MODEL in names or C.MATH_MODEL + ":latest" in names:
+        return C.MATH_MODEL
+    return C.CHAT_MODEL
+
+
+def chat(system, user, model=None):
     if C.FAKE_MODELS:
         return "[fake-llm] " + user[:150]
     return request(
         "chat",
         dict(
-            model=C.CHAT_MODEL,
+            model=model or C.CHAT_MODEL,
+            **(
+                {"think": False} if (model or C.CHAT_MODEL).startswith("gemma4") else {}
+            ),
             stream=False,
             options=dict(temperature=0, num_ctx=4096, num_predict=180, seed=42),
             messages=[

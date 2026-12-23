@@ -11,3 +11,5 @@ TOP_K = 4
 WORDS = 140
 MIN_SIM = float(os.getenv("MIN_SIM", "0.67895"))
 IMG_MIN_SIM = float(os.getenv("IMG_MIN_SIM", "0.76994"))
+# Only select this model when it is already installed. CHAT_MODEL overrides both.
+MATH_MODEL = os.getenv("MATH_MODEL", os.getenv("CHAT_MODEL", "gemma4:latest"))

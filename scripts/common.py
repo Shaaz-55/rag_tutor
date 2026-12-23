@@ -20,7 +20,7 @@ def experiment(pages, gold, vectors, size, labels=True):
     matrix = rag.index(chunks, labels)
     rows = []
     for g, v in zip(gold, vectors):
-        hits = rag.retrieve(v, chunks, matrix)
+        hits = rag.retrieve(v, chunks, matrix, g["q"])
         hit = any(
             term.lower() in c["text"].lower() for term in g["evidence"] for c, _ in hits
         )

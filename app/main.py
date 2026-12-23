@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from threading import Lock
-from . import config as C, extract, chunker, llm, store, images, rag, figures
+from . import config as C, extract, chunker, llm, store, images, rag, figures, equations
 
 app = FastAPI(title="Chapter Tutor")
 app.mount("/static", StaticFiles(directory="static"))
@@ -87,21 +87,40 @@ class Chat(BaseModel):
 def chat(body: Chat):
     chunks, vectors, items, iv = topic(body.topicId)
     q = body.question
-    if images.visual_request(q) and not rag.ATTACK.search(q):
-        previous = body.previousQuestion
-        if previous and rag.ATTACK.search(previous):
-            previous = None
-        return images.visual_reply(q, previous, items, iv)
-    followup = bool(rag.FOLLOWUP.fullmatch(q))
+    previous = (body.previousQuestion or "").strip()
+    technical = any("equation" in i for i in items)
+    explain = bool(rag.FOLLOWUP.fullmatch(q))
+    formula = bool(
+        technical
+        and equations.REQUEST.search(q)
+        and not re.search(r"\b(why|derive|prove|explain|how)\b", q, re.I)
+    )
+    contextual = (
+        formula and not equations.NUMBER.search(q) and not equations.keywords(q)
+    )
+    followup = explain or contextual
+    if rag.ATTACK.search(q) or (followup and rag.ATTACK.search(previous)):
+        return dict(
+            answer=rag.REFUSE,
+            image=None,
+            sources=[],
+            debug=dict(grounded=False, reason="instructions"),
+        )
     if followup:
-        q = (body.previousQuestion or "").strip()
-        if not q or rag.FOLLOWUP.fullmatch(q):
+        if not previous or rag.FOLLOWUP.fullmatch(previous):
             return dict(
                 answer="What would you like me to explain? Please name a topic from this chapter.",
                 image=None,
                 sources=[],
                 debug=dict(grounded=False, reason="missing_subject"),
             )
+        q = previous
+    if formula:
+        return equations.reply(equations.lookup(q, items), followup)
+    if images.visual_request(q):
+        return images.visual_reply(
+            q, None if rag.ATTACK.search(previous) else previous, items, iv
+        )
     if not re.search("[A-Za-z]", q):
         return dict(
             answer="Please ask in English.",
@@ -110,9 +129,26 @@ def chat(body: Chat):
             debug=dict(grounded=False, reason="language"),
         )
     qv = llm.embed([q], query=True)[0]
-    result = rag.answer(q, rag.retrieve(qv, chunks, vectors), expand=followup)
+    hits = rag.retrieve(qv, chunks, vectors, q)
+    equation = equations.lookup(q, items) if technical else None
+    if equation and not any(equation["page"] in c["pages"] for c, _ in hits):
+        equation = None
+    discipline = None
+    if technical:
+        discipline = (
+            "physics"
+            if any(re.search(r"\bphysics\b", c["text"], re.I) for c in chunks)
+            else "science"
+        )
+    result = rag.answer(q, hits, expand=explain, discipline=discipline)
+    result["cosine"] = float((vectors @ qv).max())
+    result["term_match"] = result["top_score"] > result["cosine"] + 1e-6
     result["followup"] = followup
-    image = images.pick_image(q, qv, result, items, iv)
+    if equation and result["grounded"]:
+        image = equation
+        result["answer"] += "\n" + equations.reference(equation) + "."
+    else:
+        image = images.pick_image(q, qv, result, items, iv)
     return dict(
         image=image,
         answer=result.pop("answer"),
@@ -132,7 +168,7 @@ def figure_file(topicId: str, filename: str):
         raise HTTPException(400, "Invalid topicId.")
     if not re.fullmatch(r"pdf_[0-9]{4,}\.png", filename):
         raise HTTPException(404, "Unknown figure.")
-    path = C.DATA / topicId / "figures" / filename
+    path = store.topic_path(topicId) / "figures" / filename
     if not path.is_file():
         raise HTTPException(404, "Unknown figure.")
     return FileResponse(path, media_type="image/png")
