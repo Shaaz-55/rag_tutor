@@ -14,7 +14,7 @@ Each row shows the final answer, retrieved chunk IDs and selected image. A dash 
 | tune | What is the SI unit of frequency? | 0.71291 | The SI unit of frequency is hertz (Hz). (PDF pages 5, 9, 12) | c018, c017, c051, c042 | — |
 | tune | What is the speed of sound in air at 22 degrees Celsius? | 0.77691 | The speed of sound in air at 22 degrees Celsius is 344 m s–1. (PDF pages 7, 8) | c029, c028, c034, c031 | — |
 | tune | What is the average human hearing range? | 0.83231 | The average human hearing range is from about 20 Hz to 20000 Hz. (PDF pages 9, 10) | c042, c045, c044, c043 | — |
-| tune | What is reverberation? | 0.75286 | Reverberation is the persistence of sound in an auditorium due to repeated reflections from the walls. (PDF pages 8, 12, 13) | c036, c038, c052, c034 | — |
+| tune | What is reverberation? | 0.75286 | Reverberation is the persistence of sound in a space due to repeated reflections from the walls and other surfaces. This phenomenon occurs when sound waves bounce back and forth within a room or auditorium, reducing the intensity of the sound until it becomes inaudible. (PDF pages 8, 12, 13) | c036, c038, c052, c034 | — |
 | tune | How does amplitude affect loudness? | 0.73353 | Amplitude affects loudness as louder sound has large amplitude. (PDF pages 5, 6) | c021, c020, c019, c026 | — |
 | tune | What is the minimum time interval for a distinct echo? | 0.74557 | The minimum time interval for a distinct echo is 0.1 s. (PDF pages 8) | c034, c035, c038, c037 | — |
 | tune | What does wavelength mean? | 0.68203 | The wavelength of a sound wave is the distance travelled by the sound wave in one time period (T) of the wave. (PDF pages 4, 5, 6) | c025, c023, c018, c015 | — |

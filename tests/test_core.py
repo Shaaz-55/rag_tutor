@@ -125,3 +125,49 @@ def test_overprint():
         for _ in range(5):
             page.insert_text((50, 100), "Repeated heading")
         assert extract.page_text(page).count("Repeated heading") == 1
+
+
+def test_rebuild_fragmented_heading():
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        for x, fragment in [
+            (50, "5.2  T"),
+            (50 + pymupdf.get_text_length("5.2  T"), "HE"),
+            (100, "B"),
+            (100 + pymupdf.get_text_length("B"), "AR"),
+        ]:
+            for offset in [0.2, -0.2, 0.2, -0.2, 0]:
+                page.insert_text((x + offset, 120), fragment)
+        assert extract.page_text(page) == "5.2 THE BAR"
+
+
+def test_definition_reorders_and_retries_only_once(monkeypatch):
+    hits = [
+        (
+            dict(
+                id="a", text="An incidental mention.", pages=[1], section="Introduction"
+            ),
+            0.82,
+        ),
+        (
+            dict(id="b", text="A lens bends light.", pages=[2], section="3.1 THE LENS"),
+            0.8,
+        ),
+    ]
+    calls = []
+
+    def reply(system, user):
+        calls.append((system, user))
+        return "A lens. (p. 2)" if len(calls) == 1 else "A lens bends light."
+
+    monkeypatch.setattr(llm, "chat", reply)
+    result = rag.answer("What is a lens?", hits)
+    assert [s["chunk"] for s in result["sources"]] == ["b", "a"]
+    assert result["top_score"] == 0.82
+    assert "bends light" in result["answer"]
+    assert len(calls) == 2
+    assert calls[0][1].index("bends light") < calls[0][1].index("incidental")
+    assert calls[0][0] != calls[1][0]
+    monkeypatch.setattr(llm, "chat", lambda *_: "A lens.")
+    result = rag.answer("what is lens", hits)
+    assert not result["grounded"] and not result["sources"]

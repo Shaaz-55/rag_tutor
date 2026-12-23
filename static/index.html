@@ -46,7 +46,7 @@ form{padding:8px;margin:6px 0 20px;box-shadow:0 4px 14px #27473408}
 <script>
 const el=id=>document.getElementById(id)
 const log=el('log'), pdf=el('pdf'), q=el('question'), info=el('status')
-let topic='', busy=false
+let topic='', busy=false, previousQuestion=null
 function lock(state){
  busy=state
  pdf.disabled=el('upload').disabled=state
@@ -65,7 +65,33 @@ async function post(url,body,headers={}){
  if(!r.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the file or question and try again.')
  return result
 }
-pdf.onchange=()=>{topic='';lock(false);info.textContent='Upload the selected chapter to start a new chat.'}
+function ready(id,message){
+ topic=id
+ previousQuestion=null
+ info.textContent=message
+ log.replaceChildren()
+ add(log,'p','Your chapter is ready. Ask a question in English.','answer')
+ q.value=''
+ history.replaceState(null,'','#topic='+id)
+}
+async function resume(){
+ const id=location.hash.match(/^#topic=([a-f0-9]{12})$/)?.[1]
+ if(!id)return
+ lock(true)
+ info.textContent='Opening saved chapter…'
+ try{
+  const response=await fetch('/images/'+id)
+  if(!response.ok)throw Error('Could not open this chapter. Please upload the PDF again.')
+  ready(id,'Ready · Saved chapter')
+ }catch(e){info.className='error';info.textContent=e.message}
+ finally{lock(false)}
+}
+resume()
+pdf.onchange=()=>{
+ topic='';previousQuestion=null;lock(false)
+ history.replaceState(null,'',location.pathname)
+ info.textContent='Upload the selected chapter to start a new chat.'
+}
 el('upload').onclick=async()=>{
  if(!pdf.files.length){info.textContent='Choose a PDF first.';return}
  topic='';lock(true);info.className='';info.textContent='Reading pages and indexing passages…'
@@ -73,11 +99,7 @@ el('upload').onclick=async()=>{
  data.append('file',pdf.files[0])
  try{
   const r=await post('/upload',data)
-  topic=r.topicId
-  info.textContent='Ready · '+r.pages+' pages · '+r.chunks+' passages'
-  log.replaceChildren()
-  add(log,'p','Your chapter is ready. Ask a question in English.','answer')
-  q.value=''
+  ready(r.topicId,'Ready · '+r.pages+' pages · '+r.chunks+' passages')
  }catch(e){info.className='error';info.textContent=e.message}
  finally{lock(false);q.focus()}
 }
@@ -91,7 +113,9 @@ document.querySelector('form').onsubmit=async event=>{
  const box=add(turn,'div','Looking through your chapter…','answer')
  log.scrollTop=log.scrollHeight
  try{
-  const r=await post('/chat',JSON.stringify({topicId:topic,question}),{'Content-Type':'application/json'})
+  const r=await post('/chat',JSON.stringify({topicId:topic,question,previousQuestion}),{'Content-Type':'application/json'})
+  if(!r.debug.grounded)previousQuestion=null
+  else if(!r.debug.followup)previousQuestion=question
   box.textContent=r.answer
   if(r.image&&/^\/static\/images\/[\w.-]+$/.test(r.image.url)){
    const figure=add(box,'figure','')
@@ -102,7 +126,7 @@ document.querySelector('form').onsubmit=async event=>{
    add(figure,'figcaption',r.image.title)
   }
   if(r.sources.length)add(box,'small','Sources · '+[...new Set(r.sources.map(s=>'p. '+s.pages.join(', ')+' — '+s.section))].join('  ·  '))
- }catch(e){box.classList.add('error');box.textContent=e.message}
+ }catch(e){previousQuestion=null;box.classList.add('error');box.textContent=e.message}
  finally{lock(false);q.focus();turn.scrollIntoView({block:'start'})}
 }
 </script>

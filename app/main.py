@@ -63,6 +63,7 @@ def topic(key):
 class Chat(BaseModel):
     topicId: str
     question: str = Field(max_length=500)
+    previousQuestion: str | None = Field(default=None, max_length=500)
 
     @field_validator("question")
     @classmethod
@@ -76,6 +77,16 @@ class Chat(BaseModel):
 def chat(body: Chat):
     chunks, vectors, items, iv = topic(body.topicId)
     q = body.question
+    followup = bool(rag.FOLLOWUP.fullmatch(q))
+    if followup:
+        q = (body.previousQuestion or "").strip()
+        if not q or rag.FOLLOWUP.fullmatch(q):
+            return dict(
+                answer="What would you like me to explain? Please name a topic from this chapter.",
+                image=None,
+                sources=[],
+                debug=dict(grounded=False, reason="missing_subject"),
+            )
     if not re.search("[A-Za-z]", q):
         return dict(
             answer="Please ask in English.",
@@ -84,7 +95,8 @@ def chat(body: Chat):
             debug=dict(grounded=False, reason="language"),
         )
     qv = llm.embed([q], query=True)[0]
-    result = rag.answer(q, rag.retrieve(qv, chunks, vectors))
+    result = rag.answer(q, rag.retrieve(qv, chunks, vectors), expand=followup)
+    result["followup"] = followup
     image = images.pick_image(q, qv, result, items, iv)
     return dict(
         image=image,

@@ -31,6 +31,17 @@ def page_text(page):
             continue
         seen.add(position)
         lines = [" ".join(line.split()) for line in raw.splitlines() if line.strip()]
+        # Some books simulate bold small caps by drawing each fragment repeatedly.
+        # Reconstruct that line by coordinates, without sorting across columns.
+        if (
+            len(lines) >= 3
+            and lines[0] == lines[1] == lines[2]
+            and re.match(r"^(?:\d+(?:\.\d+)+ [A-Z]|[A-Z]{3,}$)", lines[0])
+        ):
+            clip = (x - 1, y - 1, right + 1, bottom + 1)
+            rebuilt = page.get_text("text", clip=clip, sort=True)
+            if rebuilt.strip():
+                lines = [" ".join(s.split()) for s in rebuilt.splitlines() if s.strip()]
         if lines == ["What", "you have", "learnt"]:
             right = page.rect.width
         if not lines or set(lines) == {"Q"}:
