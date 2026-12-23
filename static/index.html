@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chapter Tutor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f6f1;color:#173c39;font:16px/1.55 system-ui,sans-serif}
+main{max-width:830px;padding:0 20px;margin:auto;display:flex;flex-direction:column;height:100dvh}
+header,form,.row{display:flex;align-items:center;gap:12px}
+header{padding:22px 0;font-weight:650;font-size:20px;letter-spacing:-.6px}
+header small{margin-left:auto;font-size:12px;letter-spacing:.08em;color:#49716a}
+section,form{background:white;border:1px solid #d9ded8;border-radius:16px;padding:14px}
+.row{flex-wrap:wrap}
+input,button{font:inherit;min-width:0}
+input{flex:1;padding:8px;border:0;background:transparent}
+button,input::file-selector-button{font:inherit;font-weight:550;border:0;border-radius:10px;cursor:pointer;background:#156253;color:white;padding:10px 18px}
+input::file-selector-button{background:#eaf3ec;color:#17584e;margin-right:12px}
+button:disabled{opacity:.5;cursor:default}
+small,#status{display:block;font-size:13px;color:#576962;overflow-wrap:anywhere}
+#status{padding:3px 9px}
+#log{flex:1;overflow:auto;padding:18px 0;scrollbar-width:thin;overflow-wrap:anywhere}
+#intro{text-align:center;padding:10vh 0 0}
+h1{font:normal clamp(30px,6vw,46px) Georgia,serif;letter-spacing:-1.3px;margin:12px 0}
+p{margin:0}
+.user{margin:8px 0 14px auto;background:#dcefe5;border-radius:17px 17px 3px 17px;padding:10px 16px;width:fit-content;max-width:90%}
+.answer{padding:0 10px 16px;white-space:pre-wrap}
+.answer:before{content:'TUTOR';display:block;color:#236857;font-weight:700;letter-spacing:.12em;font-size:11px;margin-bottom:5px}
+figure{margin:12px 0;background:white;width:fit-content;padding:10px;border:1px solid #e1e1da;border-radius:12px;text-align:center}
+img{display:block;max-width:100%;max-height:245px;margin:auto}
+figcaption{font-size:14px;margin-top:6px}
+.answer small{margin-top:8px}
+form{padding:8px;margin:6px 0 20px;box-shadow:0 4px 14px #27473408}
+.error,#status.error{color:#aa341e}
+@media(max-width:510px){main{padding:0 10px}header{padding:12px 0}section{padding:6px}.row{gap:2px}button,input::file-selector-button{padding:9px}#intro{padding:4vh 0}img{max-height:24vh}}
+</style>
+<main>
+<header><svg aria-hidden="true" width="38" height="38" viewBox="0 0 38 38"><rect width="38" height="38" rx="11" fill="#156253"/><path fill="none" stroke="#ffdb91" stroke-width="2" d="M19 13Q13 9 8 11V26Q13 24 19 28Q25 24 30 26V11Q25 9 19 13V28"/></svg>Chapter Tutor<small>LOCAL AI</small></header>
+<section>
+<div class="row"><input aria-label="Chapter PDF" type="file" id="pdf" accept=".pdf"><button id="upload">Upload</button></div>
+<div id="status" role="status">Choose a text-based PDF to begin.</div>
+</section>
+<div id="log" role="log"><div id="intro"><h1>What are you studying?</h1><p>Upload a chapter to ask questions and see supporting diagrams.</p></div></div>
+<form><input id="question" aria-label="Question" placeholder="Ask about your chapter…" maxlength="500" required disabled><button id="send" disabled>Send ↑</button></form>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const log=el('log'), pdf=el('pdf'), q=el('question'), info=el('status')
+let topic='', busy=false
+function lock(state){
+ busy=state
+ pdf.disabled=el('upload').disabled=state
+ q.disabled=el('send').disabled=state||!topic
+}
+function add(parent,tag,text,style=''){
+ const node=document.createElement(tag)
+ node.textContent=text
+ node.className=style
+ parent.append(node)
+ return node
+}
+async function post(url,body,headers={}){
+ const r=await fetch(url,{method:'POST',body,headers})
+ const result=await r.json()
+ if(!r.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the file or question and try again.')
+ return result
+}
+pdf.onchange=()=>{topic='';lock(false);info.textContent='Upload the selected chapter to start a new chat.'}
+el('upload').onclick=async()=>{
+ if(!pdf.files.length){info.textContent='Choose a PDF first.';return}
+ topic='';lock(true);info.className='';info.textContent='Reading pages and indexing passages…'
+ const data=new FormData()
+ data.append('file',pdf.files[0])
+ try{
+  const r=await post('/upload',data)
+  topic=r.topicId
+  info.textContent='Ready · '+r.pages+' pages · '+r.chunks+' passages'
+  log.replaceChildren()
+  add(log,'p','Your chapter is ready. Ask a question in English.','answer')
+  q.value=''
+ }catch(e){info.className='error';info.textContent=e.message}
+ finally{lock(false);q.focus()}
+}
+document.querySelector('form').onsubmit=async event=>{
+ event.preventDefault()
+ if(busy||!topic||!q.value.trim())return
+ const question=q.value.trim()
+ lock(true);q.value=''
+ const turn=add(log,'div','')
+ add(turn,'p',question,'user')
+ const box=add(turn,'div','Looking through your chapter…','answer')
+ log.scrollTop=log.scrollHeight
+ try{
+  const r=await post('/chat',JSON.stringify({topicId:topic,question}),{'Content-Type':'application/json'})
+  box.textContent=r.answer
+  if(r.image&&/^\/static\/images\/[\w.-]+$/.test(r.image.url)){
+   const figure=add(box,'figure','')
+   const img=add(figure,'img','')
+   img.alt=r.image.title
+   img.onload=()=>turn.scrollIntoView({block:'start'})
+   img.src=r.image.url
+   add(figure,'figcaption',r.image.title)
+  }
+  if(r.sources.length)add(box,'small','Sources · '+[...new Set(r.sources.map(s=>'p. '+s.pages.join(', ')+' — '+s.section))].join('  ·  '))
+ }catch(e){box.classList.add('error');box.textContent=e.message}
+ finally{lock(false);q.focus();turn.scrollIntoView({block:'start'})}
+}
+</script>
+</html>

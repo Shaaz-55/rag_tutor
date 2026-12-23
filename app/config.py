@@ -9,5 +9,5 @@ EMBED_MODEL = os.getenv("EMBED_MODEL","nomic-embed-text")
 MAX_BYTES = int(os.getenv("MAX_PDF_MB","20")) * 1024**2
 TOP_K = 4
 WORDS = 140
-MIN_SIM = float(os.getenv("MIN_SIM","0.45"))
-IMG_MIN_SIM = float(os.getenv("IMG_MIN_SIM","0.50"))
+MIN_SIM = float(os.getenv("MIN_SIM","0.67895"))
+IMG_MIN_SIM = float(os.getenv("IMG_MIN_SIM","0.76994"))

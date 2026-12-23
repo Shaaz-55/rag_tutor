@@ -1,0 +1,97 @@
+import re
+import httpx
+from fastapi import FastAPI,UploadFile,HTTPException
+from fastapi.responses import FileResponse,JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel,Field,field_validator
+from threading import Lock
+from . import config as C,extract,chunker,llm,store,images,rag
+
+app = FastAPI(title="Chapter Tutor")
+app.mount("/static",StaticFiles(directory="static"))
+pdf_lock = Lock()
+
+@app.exception_handler(httpx.HTTPError)
+async def unavailable(request,exc):
+    return JSONResponse({"detail":"Ollama is unavailable or timed out. Start Ollama, check both models and retry."},503)
+
+@app.get("/")
+def home():
+    return FileResponse("static/index.html")
+
+@app.post("/upload")
+def upload(file:UploadFile):
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(400,"Choose a .pdf file.")
+    data = file.file.read(C.MAX_BYTES+1)
+    if len(data)>C.MAX_BYTES:
+        raise HTTPException(413,"PDF exceeds the upload limit.")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400,"File is not a real PDF.")
+    try:
+        with pdf_lock:
+            pages = extract.extract_pages(data)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    chunks = chunker.chunk_pages(pages)
+    if not chunks:
+        raise HTTPException(422,"No usable chapter text.")
+    key = store.save(chunks,rag.index(chunks),*images.catalog())
+    return dict(topicId=key,pages=len(pages),chunks=len(chunks))
+
+def topic(key):
+    if not re.fullmatch("[0-9a-f]{12}",key):
+        raise HTTPException(400,"Invalid topicId.")
+    try:
+        obj = store.load(key)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    if obj is None:
+        raise HTTPException(404,"Unknown topic. Upload a PDF first.")
+    return obj
+
+class Chat(BaseModel):
+    topicId:str
+    question:str = Field(max_length=500)
+
+    @field_validator("question")
+    @classmethod
+    def meaningful(cls,value):
+        if not value.strip():
+            raise ValueError("Enter a question.")
+        return value.strip()
+
+@app.post("/chat")
+def chat(body:Chat):
+    chunks,vectors,items,iv = topic(body.topicId)
+    q = body.question
+    if not re.search("[A-Za-z]",q):
+        return dict(answer="Please ask in English.",image=None,sources=[],debug=dict(grounded=False,reason="language"))
+    qv = llm.embed([q],query=True)[0]
+    result = rag.answer(q,rag.retrieve(qv,chunks,vectors))
+    image = images.pick_image(q,qv,result,items,iv)
+    return dict(image=image,answer=result.pop("answer"),sources=result.pop("sources"),debug=result)
+
+@app.get("/images/{topicId}")
+def list_images(topicId:str):
+    return topic(topicId)[2]
+
+class UploadLimit:
+    """Bound multipart spooling even for clients without Content-Length."""
+    def __init__(self,app):
+        self.app = app
+
+    async def __call__(self,scope,receive,send):
+        if scope["type"]!="http" or scope["path"]!="/upload":
+            return await self.app(scope,receive,send)
+        remaining = C.MAX_BYTES+65536  # framing allowance, exact file cap in upload()
+        async def limited():
+            nonlocal remaining
+            message = await receive()
+            remaining -= len(message.get("body",b""))
+            if remaining<0:
+                raise HTTPException(413,"PDF exceeds the upload limit.")
+            return message
+        await self.app(scope,limited,send)
+
+app.add_middleware(UploadLimit)

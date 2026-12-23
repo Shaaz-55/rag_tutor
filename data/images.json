@@ -1,0 +1,8 @@
+[
+ {"id":"bell","filename":"SchoolBellVibration.png","title":"A ringing school bell","keywords":["bell","bells","ringer","clapper"],"description":"A mallet strikes a hanging school bell. Vibration lines and outward waves show how the bell produces sound."},
+ {"id":"band","filename":"VibrationOfRubberBand.png","title":"Plucking a stretched rubber band","keywords":["rubber band","elastic band","rubber strip"],"description":"A finger plucks a stretched band. Curved lines trace the back-and-forth vibration that produces sound."},
+ {"id":"voice","filename":"VocalCordsDiagram.png","title":"How vocal cords vibrate","keywords":["voice","vocal cords","vocal folds","speak","speaking"],"description":"Air rises from the lungs through the opening between the vibrating vocal cords to produce the human voice."},
+ {"id":"music","filename":"MusicalInstrumentsVibrationChart.png","title":"Vibrating parts of musical instruments","keywords":["instruments","instrument","sitar","flute","drum","strings"],"description":"A chart compares vibrating strings on a sitar, vibrating air in a flute and a vibrating drum membrane."},
+ {"id":"wave","filename":"CompressionAndRefraction.png","title":"Compressions and rarefactions","keywords":["compression","rarefaction","compressions","rarefactions"],"description":"A vibrating tuning fork sends alternating high and low pressure regions marked C and R in the direction of wave propagation."},
+ {"id":"reflection","filename":"ReflectionOfSound.png","title":"Testing the reflection of sound","keywords":["reflection","reflected","reflects","pipes","tubes","incidence"],"description":"Two angled tubes direct a ticking clock's sound toward a flat reflector and back to a listener across a central divider."}
+]
