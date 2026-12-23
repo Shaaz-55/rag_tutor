@@ -29,9 +29,11 @@ If the app reports 503, check `ollama list`, start Ollama and retry the pulls ab
 ```text
 Upload → bounded multipart body → PDF validation → page blocks → column order
        → sentences with page and section → overlapping passages → Nomic vectors
-Image catalog → title + keywords + description → Nomic vectors
+PDF artwork → caption and section + PNG crop → Nomic text vectors
+Sound supplement → title + keywords + description → Nomic vectors
        ↳ publish both indexes together under data/<topicId>/
 
+Figure request → match by topic, figure number or page → cited PDF crop
 Question → Nomic query → cosine top 4 → instruction and similarity checks
        ↳ blocked → refusal, no sources or image
        ↳ accepted → labelled passages + question → Llama → refusal check
@@ -44,14 +46,24 @@ Question → Nomic query → cosine top 4 → instruction and similarity checks
 
 **Models.** Nomic supports distinct document and query roles. Embed passages and image metadata with `search_document: ` and questions and answers with `search_query: `. Batch up to 16 inputs. Normalize each vector so a NumPy dot product gives cosine similarity. Exact search is small at this scale. Four passages give the local llama3.2:3b model several chances to see supporting material while keeping the prompt compact. Use temperature 0, seed 42, a 4096-token context and a 180-token output cap for short, repeatable answers. Model tags and runtimes can still change results.
 
-**Images.** Embed `title. keyword, keyword. description` for each catalog entry. Score every entry with
+### Ask for a figure
+
+Try “Show me a diagram of a stethoscope” or “Show Figure 11.9” with Sound. With a different textbook, name a subject from a caption, request a figure number, or ask for an illustration on a specific PDF page. Click the image for full resolution.
+
+`app/figures.py` detects numbered captions, searches adjacent space bounded by prose for graphics, and renders a crop of the page. This preserves vector lines and labels alongside raster images. For unnumbered artwork it clusters nearby marks and uses surrounding text. Each upload has an independent set of PNGs, caption metadata and embeddings.
+
+Direct visual requests bypass chat generation. They search only the uploaded PDF. A figure number is a direct lookup, and a page number restricts candidates to that page. Subject search compares query words with captions and uses Nomic similarity to the caption and section together. The ranking weights are 52% similarity, 33% word coverage and 15% exact section match. An exact numbered section match can qualify directly. Otherwise require at least half the query words, plus similarity of at least 0.67 for partial matches. Unnumbered crops require full coverage and lose 0.06. These are heuristics, separate from the original Sound benchmark. If nothing qualifies the app reports that no matching figure was found.
+
+To upgrade an older local topic with its original PDF, use `python -m scripts.index_figures path/to/book.pdf TOPIC_ID`. It checks extracted chunks before adding a figure directory. If the source changed, upload the PDF again.
+
+**Automatic illustrations on text answers.** The six curated diagrams are scoped to the bundled Sound PDF. For other uploads, candidates need a numbered caption, matching vocabulary and a page in the retrieved context. Embed the caption and section for PDF figures. For curated images, embed `title. keyword, keyword. description` for each catalog entry. Score every entry with
 
 ```text
 0.6 × cosine(question, image) + 0.4 × cosine(first 500 answer characters, image)
 + 0.03 × min(3, number of distinct whole keyword matches in the question)
 ```
 
-The question carries more weight to limit drift from generated details. The capped bonus breaks close ties. Show the highest score only if it reaches **0.76994**. Refusals bypass image selection. The fork diagram shows rarefaction despite the filename. The reflection diagram shows an experiment with pipes and a clock. Images illustrate the topic and are never answer evidence.
+The question carries more weight to limit drift from generated details. The capped bonus breaks close ties. Show the highest score only if it reaches **0.76994**. Refusals bypass image selection. The fork diagram shows rarefaction despite the filename. The reflection diagram shows an experiment with pipes and a clock. The model uses text as evidence. Direct figure lookups cite the image and page instead of generating an explanation.
 
 ## Prompts
 
@@ -114,10 +126,11 @@ curl -fsS "$base/images/$topic"
 | POST /upload · multipart file | topicId, pages, chunks | 400 extension or magic, 413 above 20 MiB or excessive multipart overhead, 422 missing, unreadable, locked or scanned file, 503 Ollama |
 | POST /chat · JSON topicId and question | answer, image or null, sources, debug | 400 malformed ID, 404 unknown topic, 422 missing fields, blank or over 500 characters, incompatible index, 503 Ollama |
 | GET /images/{topicId} | list with id, filename, title, keywords, description and url | 400 malformed ID, 404 unknown topic, 422 incompatible index |
+| GET /images/{topicId}/{filename} | PNG crop using the returned URL | 400 malformed ID, 404 missing or invalid filename |
 
 Clients can optionally include `previousQuestion` with a short follow-up such as “explain”. The browser keeps only the last successfully answered question for this purpose. The server runs retrieval and safety checks on that question again using the current topic. Without a subject it asks for clarification. Full new questions ignore this field.
 
-IDs have exactly 12 lowercase hexadecimal characters. Each upload creates a new random ID. The original upload is discarded after processing. Derived text, metadata and vectors persist locally through restarts. Errors use FastAPI's `detail` field. A refusal is a successful HTTP 200 response with empty sources, null image and `debug.grounded=false`. A match adds a score to the image. Sources contain chunk, pages, section and score. Debug includes the decision reason and, after retrieval, top_score. Grounded indicates that the checks passed, not a factual guarantee.
+IDs have exactly 12 lowercase hexadecimal characters. Each upload creates a new random ID. The original upload is discarded after processing. Derived text, figure crops, metadata and vectors persist locally through restarts. Errors use FastAPI's `detail` field. A refusal is a successful HTTP 200 response with empty sources, null image and `debug.grounded=false`. A match adds a score to the image. Sources contain chunk (or figure for a visual lookup), pages, section and score. Debug includes the decision reason and, after retrieval, top_score. Grounded indicates that the checks passed, not a factual guarantee.
 
 ## Reproduce the experiments
 
@@ -128,7 +141,7 @@ python -m scripts.eval Sound.pdf
 python -m scripts.audit
 ```
 
-The latest local run passed 25 tests. Tests stub model calls for isolation. All quality results below used real Ollama. Calibration prints recommendations without rewriting config. Set MIN_SIM and IMG_MIN_SIM in the environment to try other values. Rebuild the index after changing chunking or the embedding model.
+The latest local run passed 29 tests. Tests stub model calls for isolation. All quality results below used real Ollama. Calibration prints recommendations without rewriting config. Set MIN_SIM and IMG_MIN_SIM in the environment to try other values. Rebuild the index after changing chunking or the embedding model.
 
 The 42 entries in `tests/golden.json` were split before calibration. Only the 26 tuning entries informed settings. A retrieval hit means an expected evidence substring appeared in any of the top four passages. This is a proxy and may match a question or miss equivalent wording.
 
@@ -162,6 +175,6 @@ Run generation once with the permissive baseline gate and replay stricter cutoff
 ## Limits and next steps
 
 - English only. Questions without Latin letters receive a language hint. Mixed-language input has no reliable detection. Short follow-ups such as “explain”, “tell me more” and “explain it again” reuse the last answered question in this tab. Restate the subject for other follow-ups. Reloading, switching chapters or receiving a refusal clears the reference. The original demo predates this feature.
-- Text PDFs only. Complex layouts, scans, diagrams inside PDFs, mathematical notation and wrapped captions can defeat extraction. The repair rules and image library target Sound. Other chapters need their own catalog and calibration.
+- Text PDFs only. Scans require OCR before upload. Figure matching relies on captions and nearby text, without a vision model. Unlabelled graphics, overlapping columns and unusual layouts can lead to missing, incomplete or inaccurate crops. Some mathematical notation and reading-order repairs are specific to Sound.
 - This is a local learning app without accounts or automatic deletion. Keep it on loopback. Bookmark the local #topic= link to reopen an indexed chapter. It does not restore chat history. Keep this URL private.
 - A small golden set and keyword checks cannot certify grounding or injection resistance. Next steps are evidence-level citation checks, broader independent evaluation and testing on other chapters.

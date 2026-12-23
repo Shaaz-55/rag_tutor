@@ -1,11 +1,12 @@
 import re
+import tempfile
 import httpx
 from fastapi import FastAPI, UploadFile, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from threading import Lock
-from . import config as C, extract, chunker, llm, store, images, rag
+from . import config as C, extract, chunker, llm, store, images, rag, figures
 
 app = FastAPI(title="Chapter Tutor")
 app.mount("/static", StaticFiles(directory="static"))
@@ -44,7 +45,16 @@ def upload(file: UploadFile):
     chunks = chunker.chunk_pages(pages)
     if not chunks:
         raise HTTPException(422, "No usable chapter text.")
-    key = store.save(chunks, rag.index(chunks), *images.catalog())
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            with pdf_lock:
+                found = figures.extract_figures(data, folder, chunks)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(
+                422, "Could not read illustrations in this PDF."
+            ) from exc
+        items, iv = images.upload_catalog(data, found)
+        key = store.save(chunks, rag.index(chunks), items, iv, folder)
     return dict(topicId=key, pages=len(pages), chunks=len(chunks))
 
 
@@ -77,6 +87,11 @@ class Chat(BaseModel):
 def chat(body: Chat):
     chunks, vectors, items, iv = topic(body.topicId)
     q = body.question
+    if images.visual_request(q) and not rag.ATTACK.search(q):
+        previous = body.previousQuestion
+        if previous and rag.ATTACK.search(previous):
+            previous = None
+        return images.visual_reply(q, previous, items, iv)
     followup = bool(rag.FOLLOWUP.fullmatch(q))
     if followup:
         q = (body.previousQuestion or "").strip()
@@ -109,6 +124,18 @@ def chat(body: Chat):
 @app.get("/images/{topicId}")
 def list_images(topicId: str):
     return topic(topicId)[2]
+
+
+@app.get("/images/{topicId}/{filename}")
+def figure_file(topicId: str, filename: str):
+    if not re.fullmatch("[0-9a-f]{12}", topicId):
+        raise HTTPException(400, "Invalid topicId.")
+    if not re.fullmatch(r"pdf_[0-9]{4,}\.png", filename):
+        raise HTTPException(404, "Unknown figure.")
+    path = C.DATA / topicId / "figures" / filename
+    if not path.is_file():
+        raise HTTPException(404, "Unknown figure.")
+    return FileResponse(path, media_type="image/png")
 
 
 class UploadLimit:

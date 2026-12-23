@@ -117,13 +117,20 @@ document.querySelector('form').onsubmit=async event=>{
   if(!r.debug.grounded)previousQuestion=null
   else if(!r.debug.followup)previousQuestion=question
   box.textContent=r.answer
-  if(r.image&&/^\/static\/images\/[\w.-]+$/.test(r.image.url)){
+  if(r.image&&(/^\/static\/images\/[\w.-]+$/.test(r.image.url)||
+      (r.image.url==='/images/'+topic+'/'+r.image.filename&&/^pdf_\d+\.png$/.test(r.image.filename)))){
    const figure=add(box,'figure','')
-   const img=add(figure,'img','')
-   img.alt=r.image.title
+   const full=add(figure,'a','')
+   full.href=r.image.url
+   full.target='_blank'
+   full.rel='noopener'
+   full.title='Open full-size image'
+   const img=add(full,'img','')
+   img.alt=r.image.description||r.image.title
    img.onload=()=>turn.scrollIntoView({block:'start'})
+   img.onerror=()=>{figure.textContent='This image could not be loaded.'}
    img.src=r.image.url
-   add(figure,'figcaption',r.image.title)
+   add(figure,'figcaption',r.image.number?r.image.description:r.image.title)
   }
   if(r.sources.length)add(box,'small','Sources · '+[...new Set(r.sources.map(s=>'p. '+s.pages.join(', ')+' — '+s.section))].join('  ·  '))
  }catch(e){previousQuestion=null;box.classList.add('error');box.textContent=e.message}
