@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 import pymupdf as pdf
+from . import equations
 
 LABEL = re.compile(
     r"^(?:fig(?:ure)?\.?|diagram|plate|chart|illustration)\s*(\d+(?:[.-]\d+)*)\b", re.I
@@ -219,6 +220,41 @@ def extract_figures(data, folder, chunks):
                         page=n,
                         section=section,
                         number=number,
+                    )
+                )
+        # Append equation crops separately so figure numbers and URLs stay stable.
+        for page in doc:
+            for eq in equations.detect(page, page.get_text("blocks")):
+                n = page.number + 1
+                clip = (eq["box"] + (-5, -2, 6, 2)) * page.rotation_matrix & page.rect
+                if clip.is_empty:
+                    continue
+                scale = min(5, 1600 / max(clip.width, clip.height))
+                ident = f"pdf_{len(items):04d}"
+                filename = ident + ".png"
+                page.get_pixmap(
+                    matrix=pdf.Matrix(scale, scale), clip=clip, annots=False
+                ).save(str(Path(folder) / filename))
+                section = next(
+                    (
+                        c["section"]
+                        for c in chunks
+                        if n in c["pages"] and f"({eq['number']})" in c["text"]
+                    ),
+                    "Equation",
+                )
+                items.append(
+                    dict(
+                        id=ident,
+                        filename=filename,
+                        title=f"Equation ({eq['number']})",
+                        description=eq["description"],
+                        section=section,
+                        page=n,
+                        equation=eq["number"],
+                        formula=eq["formula"],
+                        number=None,
+                        keywords=[],
                     )
                 )
     return items

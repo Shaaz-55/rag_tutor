@@ -108,6 +108,7 @@ def search(q, previous, items, iv):
         j
         for j, i in enumerate(items)
         if "page" in i
+        and "equation" not in i
         and (not page or str(i["page"]) == page[1])
         and (not number or i["number"] == number[1])
     ]

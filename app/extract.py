@@ -2,6 +2,7 @@
 
 import re
 import pymupdf
+from . import equations
 
 
 def ordered(blocks, width):
@@ -21,11 +22,28 @@ def ordered(blocks, width):
     yield from columns()
 
 
-def page_text(page):
+def page_text(page, *, layout_math=True):
     blocks = []
     height = page.rect.height
     seen = set()
-    for x, y, right, bottom, raw, _, kind in page.get_text("blocks"):
+    raw_blocks = page.get_text("blocks")
+    replaced = set()
+    if layout_math:
+        for eq in equations.detect(page, raw_blocks):
+            if eq["blocks"] and eq["formula"]:
+                box = eq["box"]
+                blocks.append(
+                    (
+                        box.x0,
+                        box.y0,
+                        box.x1,
+                        f"Equation ({eq['number']}): {eq['formula']}.",
+                    )
+                )
+                replaced.update(eq["blocks"])
+    for x, y, right, bottom, raw, idx, kind in raw_blocks:
+        if idx in replaced:
+            continue
         position = (round(x), round(y), raw)
         if kind or position in seen:
             continue
@@ -97,7 +115,7 @@ def page_text(page):
     return text
 
 
-def extract_pages(source):
+def extract_pages(source, *, layout_math=True):
     try:
         with (
             pymupdf.open(stream=source, filetype="pdf")
@@ -106,7 +124,10 @@ def extract_pages(source):
         ) as doc:
             if doc.needs_pass:
                 raise ValueError("Encrypted PDF. Upload an unlocked copy.")
-            pages = [dict(page=p.number + 1, text=page_text(p)) for p in doc]
+            pages = [
+                dict(page=p.number + 1, text=page_text(p, layout_math=layout_math))
+                for p in doc
+            ]
     except (RuntimeError, pymupdf.FileDataError) as exc:
         raise ValueError("Damaged or unreadable PDF.") from exc
     if not any(re.search(r"\w{2}", p["text"]) for p in pages):
