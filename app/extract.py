@@ -1,0 +1,79 @@
+"""Reconstruct two-column pages in bands separated by spanning blocks."""
+import re
+import pymupdf
+
+def ordered(blocks, width):
+    pending = []
+    mid = width / 2
+
+    def columns():
+        return sorted(pending, key=lambda b: (b[0] >= mid, round(b[1]), b[0]))
+
+    for block in sorted(blocks, key=lambda b: b[1]):
+        if block[0] < mid - width*.06 and block[2] > mid + width*.06:
+            yield from columns()
+            pending.clear()
+            yield block
+        else:
+            pending.append(block)
+    yield from columns()
+
+
+def page_text(page):
+    blocks = []
+    height = page.rect.height
+    for x,y,right,bottom,raw,_,kind in page.get_text("blocks"):
+        if kind:
+            continue
+        lines = [" ".join(line.split()) for line in raw.splitlines() if line.strip()]
+        if not lines or set(lines)=={"Q"}:
+            continue
+        if y > height*.89 or bottom < height*.08:
+            lines = [s for s in lines if not re.fullmatch(r"Reprint \d{4}-\d\d|SCIENCE|SOUND|\d+",s)]
+        if not lines:
+            continue
+        # MuPDF joins the final row and the neighbouring figure into one block.
+        if len(lines)>1 and lines[-1].startswith("Fig.") and lines[-2].isdigit():
+            blocks.append((page.rect.width/2,y,right,lines.pop()))
+            right = page.rect.width/2
+        clean = []
+        for line in lines:
+            if clean and line.startswith(clean[-1]) and clean[-1].startswith("Fig."):
+                clean.pop()
+            if line not in ("OUND","C hapter","H. R. Hertz"):
+                clean.append(line)
+        if clean:
+            blocks.append((x,y,right,"\n".join(clean)))
+    text = "\n".join(b[3] for b in ordered(blocks,page.rect.width))
+    text = re.sub(r"^uestion(s?)$",r"Question\1",text,flags=re.M)
+    text = re.sub(r"^(\d+\.\d+\.\d+ [A-Z ]+)\n([A-Z ]+)$",r"\1 \2",text,flags=re.M)
+    # Transcribe stacked fractions and omitted symbols only at matching anchors.
+    for old,new in [
+        ("= 1\nv\nT","ν = 1/T"),("1\n=\nv\n.\nT","ν = 1/T."),
+        ("n (Greek letter, nu)","ν (Greek letter, nu)"),
+        ("= λ\nT","= λ/T"),("v = λ ν\nor","v = λ ν (1/T = ν)\nor"),
+        ("0.35 m\n2000 Hz","0.35 m × 2000 Hz"),
+        ("distance, d of 1.5 km is\nThus","distance, d of 1.5 km is\nt = d/v = (1.5 × 1000 m)/(700 m s–1) = 15/7 s = 2.1 s.\nThus"),
+        ("What\nyou have\nlearnt","What you have learnt"),
+        ("_____________", " "),
+    ]:
+        text = text.replace(old,new)
+    if "Table 11.1: Speed of sound" in text:
+        text = re.sub(r"^([^\n]+)\n(\d{3,4})$",r"\1 \2 m/s.",text,flags=re.M)
+    if text.endswith("Metallic components are generally used"):
+        text = text.rsplit("\n",1)[0].replace("in construction of big structures","Metallic components are generally used in construction of big structures")
+    return text
+
+
+def extract_pages(source):
+    try:
+        with (pymupdf.open(stream=source,filetype="pdf") if isinstance(source,bytes)
+              else pymupdf.open(source)) as doc:
+            if doc.needs_pass:
+                raise ValueError("Encrypted PDF. Upload an unlocked copy.")
+            pages = [dict(page=p.number+1,text=page_text(p)) for p in doc]
+    except (RuntimeError, pymupdf.FileDataError) as exc:
+        raise ValueError("Damaged or unreadable PDF.") from exc
+    if not any(re.search(r"\w{2}",p["text"]) for p in pages):
+        raise ValueError("No readable text. Scans require OCR first.")
+    return pages

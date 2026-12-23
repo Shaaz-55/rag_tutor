@@ -1,0 +1,10 @@
+.venv/
+data/*/
+.env
+__pycache__/
+REVIEW_NOTES.md
+.pytest_cache/
+/*.png
+/Assignment*pdf
+/AI_Tutor*
+.DS_Store
