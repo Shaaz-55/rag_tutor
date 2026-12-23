@@ -26,6 +26,8 @@ def page_text(page):
         if kind:
             continue
         lines = [" ".join(line.split()) for line in raw.splitlines() if line.strip()]
+        if lines == ["What","you have","learnt"]:
+            right = page.rect.width
         if not lines or set(lines)=={"Q"}:
             continue
         if y > height*.89 or bottom < height*.08:
